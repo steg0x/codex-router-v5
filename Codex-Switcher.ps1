@@ -105,7 +105,7 @@ try {
         
         if ($match.Success) {
             $body = $match.Groups[1].Value
-            $body = [regex]::Replace($body, '(?m)^\s*(?:max_concurrent_threads_per_session|max_depth|job_max_runtime_seconds|default_subagent_model|default_subagent_reasoning_effort)\s*=.*(?:\r?\n|$)', '')
+            $body = [regex]::Replace($body, '(?m)^\s*(?:enabled|max_concurrent_threads_per_session|max_depth|job_max_runtime_seconds|default_subagent_model|default_subagent_reasoning_effort)\s*=.*(?:\r?\n|$)', '')
             $body = $body.TrimEnd() + "`r`nmax_concurrent_threads_per_session = 3`r`nmax_depth = 1`r`njob_max_runtime_seconds = 900`r`ndefault_subagent_model = ""$($profile.fast_worker_model)""`r`ndefault_subagent_reasoning_effort = ""$($profile.fast_worker_reasoning)""`r`n`r`n"
             $rest = $rest.Remove($match.Index, $match.Length).Insert($match.Index, "[agents]`r`n" + $body)
         } else {
@@ -113,18 +113,19 @@ try {
         }
 
         if ($rest -match '(?m)^\[features\]') {
-            if ($rest -match '(?m)^multi_agent\s*=') {
-                $rest = [regex]::Replace($rest, '(?m)^multi_agent\s*=.*$', "multi_agent = true")
-            } else {
-                $rest = [regex]::Replace($rest, '(?m)^\[features\]\s*\r?\n', "[features]`r`nmulti_agent = true`r`n")
-            }
-            if ($rest -match '(?m)^codex_hooks\s*=') {
-                $rest = [regex]::Replace($rest, '(?m)^codex_hooks\s*=.*$', "codex_hooks = true")
-            } else {
-                $rest = [regex]::Replace($rest, '(?m)^\[features\]\s*\r?\n', "[features]`r`ncodex_hooks = true`r`n")
+            $featMatch = [regex]::Match($rest, '(?ms)^(\[features\]\s*\r?\n)(.*?)(?=^\[|\z)')
+            if ($featMatch.Success) {
+                $fHeader = $featMatch.Groups[1].Value
+                $fBody = [regex]::Replace($featMatch.Groups[2].Value, '(?m)^\s*multi_agent\s*=.*(?:\r?\n|$)', '')
+                if ($fBody -match '(?m)^\s*codex_hooks\s*=') {
+                    $fBody = [regex]::Replace($fBody, '(?m)^\s*codex_hooks\s*=.*$', "codex_hooks = true")
+                } else {
+                    $fBody = "codex_hooks = true`r`n" + $fBody
+                }
+                $rest = $rest.Remove($featMatch.Index, $featMatch.Length).Insert($featMatch.Index, $fHeader + $fBody.TrimEnd("`r", "`n") + "`r`n`r`n")
             }
         } else {
-            $rest = $rest.TrimEnd() + "`r`n`r`n[features]`r`nmulti_agent = true`r`ncodex_hooks = true`r`n`r`n"
+            $rest = $rest.TrimEnd() + "`r`n`r`n[features]`r`ncodex_hooks = true`r`n`r`n"
         }
         Write-Log "SWITCH TO OPENAI SUCCESS"
     } else {
@@ -134,13 +135,14 @@ try {
         $prefix += "model = ""$($profile.model)""`r`n"
         $prefix += "model_catalog_json = ""$catalogNormalized""`r`n"
         
-        # Disabilita agents
-        if ($rest -match '(?m)^\[features\]') {
-            if ($rest -match '(?m)^multi_agent\s*=') {
-                $rest = [regex]::Replace($rest, '(?m)^multi_agent\s*=.*$', "multi_agent = false")
-            } else {
-                $rest = [regex]::Replace($rest, '(?m)^\[features\]\s*\r?\n', "[features]`r`nmulti_agent = false`r`n")
-            }
+        # Disabilita agents via [agents] enabled = false
+        $agMatch = [regex]::Match($rest, '(?ms)^(\[agents\]\s*\r?\n)(.*?)(?=^\[|\z)')
+        if ($agMatch.Success) {
+            $agBody = [regex]::Replace($agMatch.Groups[2].Value, '(?m)^\s*enabled\s*=.*(?:\r?\n|$)', '')
+            $agBody = "enabled = false`r`n" + $agBody.TrimStart("`r", "`n")
+            $rest = $rest.Remove($agMatch.Index, $agMatch.Length).Insert($agMatch.Index, $agMatch.Groups[1].Value + $agBody.TrimEnd("`r", "`n") + "`r`n`r`n")
+        } else {
+            $rest = $rest.TrimEnd() + "`r`n`r`n[agents]`r`nenabled = false`r`n`r`n"
         }
 
         # DeepSeek patch per modelli 1M
@@ -292,13 +294,13 @@ try {
         Write-Host ""
         Write-Host "Strong Worker  : $($profile.strong_worker_model) / $($profile.strong_worker_reasoning) default (dynamic effort override)" -ForegroundColor Cyan
         Write-Host "Reviewer       : $($profile.reviewer_model) / $($profile.reviewer_reasoning) default (high only for critical)" -ForegroundColor Cyan
-        Write-Host "Subagents      : Enabled (multi_agent = true)" -ForegroundColor Cyan
+        Write-Host "Subagents      : Enabled ([agents] default)" -ForegroundColor Cyan
         Write-Host "Delegation     : Active ($activeRoutingPolicy policy injected)" -ForegroundColor Cyan
     } else {
         Write-Host "CODEX PROFILE: DEEPSEEK" -ForegroundColor Green
         Write-Host "Provider       : $($profile.provider)" -ForegroundColor Cyan
         Write-Host "Model          : $($profile.model)" -ForegroundColor Cyan
-        Write-Host "Subagents      : Disabled (multi_agent = false)" -ForegroundColor Cyan
+        Write-Host "Subagents      : Disabled ([agents] enabled = false)" -ForegroundColor Cyan
         Write-Host "Routing        : Single model (No worker configured)" -ForegroundColor Cyan
     }
     Write-Host ""

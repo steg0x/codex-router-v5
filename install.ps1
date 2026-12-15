@@ -50,6 +50,26 @@ function Set-TomlSectionKeys {
     return $TomlText.TrimEnd("`r", "`n") + "`r`n" + $newSection
 }
 
+function Remove-TomlSectionKey {
+    param(
+        [string]$TomlText,
+        [string]$SectionName,
+        [string]$Key
+    )
+    $pattern = '(?ms)^(\[' + [regex]::Escape($SectionName) + '\]\s*\r?\n)(.*?)(?=^\[|\z)'
+    $m = [regex]::Match($TomlText, $pattern)
+    if (-not $m.Success) { return $TomlText }
+    $header = $m.Groups[1].Value
+    $body = [regex]::Replace($m.Groups[2].Value, '(?m)^\s*' + [regex]::Escape($Key) + '\s*=.*(?:\r?\n|$)', '')
+    $trimmedBody = $body.TrimEnd("`r", "`n")
+    $replacement = if ([string]::IsNullOrWhiteSpace($trimmedBody)) {
+        $header + "`r`n"
+    } else {
+        $header + $trimmedBody + "`r`n`r`n"
+    }
+    return $TomlText.Remove($m.Index, $m.Length).Insert($m.Index, $replacement)
+}
+
 function Update-CodexHooksJson {
     param(
         [string]$HooksJsonPath,
@@ -284,8 +304,8 @@ if (-not $PolicyOnly) {
         $combined = $preamble.TrimEnd("`r", "`n") + "`r`n"
     }
 
+    $combined = Remove-TomlSectionKey -TomlText $combined -SectionName "features" -Key "multi_agent"
     $combined = Set-TomlSectionKeys -TomlText $combined -SectionName "features" -KeyLines @{
-        "multi_agent" = "multi_agent = true"
         "codex_hooks" = "codex_hooks = true"
     }
     $combined = Set-TomlSectionKeys -TomlText $combined -SectionName "agents" -KeyLines @{

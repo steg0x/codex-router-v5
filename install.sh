@@ -210,12 +210,22 @@ if not policy_only:
         add = f"\n[{sec}]\n" + "".join(f"{ln}\n" for ln in kv.values())
         return toml_txt.rstrip() + "\n" + add
 
+    def remove_section_key(toml_txt: str, sec: str, key: str) -> str:
+        pat = re.compile(r"(?ms)^(\[" + re.escape(sec) + r"\]\s*\r?\n)(.*?)(?=^\[|\Z)")
+        sm = pat.search(toml_txt)
+        if not sm:
+            return toml_txt
+        hdr, body = sm.group(1), sm.group(2)
+        body = re.sub(r"(?m)^\s*" + re.escape(key) + r"\s*=.*(?:\r?\n|$)", "", body)
+        rep = (hdr + body.rstrip() + "\n\n") if body.strip() else (hdr + "\n")
+        return toml_txt[:sm.start()] + rep + toml_txt[sm.end():]
+
     preamble = set_key(preamble, "model_provider", 'model_provider = "openai"')
     preamble = set_key(preamble, "model", 'model = "gpt-6.1-terra"')
     preamble = set_key(preamble, "model_reasoning_effort", 'model_reasoning_effort = "medium"')
     combined = (preamble.rstrip() + "\n\n" + rest.lstrip()) if rest.strip() else (preamble.rstrip() + "\n")
+    combined = remove_section_key(combined, "features", "multi_agent")
     combined = set_section(combined, "features", {
-        "multi_agent": "multi_agent = true",
         "codex_hooks": "codex_hooks = true",
     })
     combined = set_section(combined, "agents", {

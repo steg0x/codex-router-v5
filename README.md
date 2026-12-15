@@ -26,8 +26,8 @@ Sistema di routing cognitivo a **4 corsie operative (`L1`..`L4`)** per **Codex**
 1. **Contratto di delega strutturato a 4 campi (`GOAL`, `FILES`, `CONSTRAINTS`, `VERIFY_CMD`):** ogni `spawn_agent` (`fork_turns="none"`) riceve un brief autosufficiente ed evita ricerche archeologiche su `MEMORY.md` all'avvio.
 2. **Memory Diet nei subagenti:** tutti i `.toml` in `config/agents/` impostano `[features] memories = false` per tagliare l'iniezione di memoria globale ridondante sui thread figli.
 3. **Limiti fisici nativi in `config.toml` (`[agents]` & `[features]`):**
-   * `codex_hooks = true` e `multi_agent = true`
-   * `max_concurrent_threads_per_session = 3`, `max_depth = 1` (nessun sotto-spawn ricorsivo), `job_max_runtime_seconds = 900` (15 minuti max per subagente).
+   * `[features] codex_hooks = true` (rimossa la chiave deprecata `[features] multi_agent`: i subagenti sono gestiti direttamente sotto `[agents]`)
+   * `max_concurrent_threads_per_session = 3`, `max_depth = 1` (nessun sotto-spawn ricorsivo), `job_max_runtime_seconds = 900` (15 minuti max per subagente), `explorer` e `researcher` pinnati su `gpt-6-luna / medium`
 4. **3 Lifecycle Hook a zero token (`config/hooks/`):**
    * **`PreToolUse` (`router_v5_pre_tool_guard.py`)**: circuit breaker fisico che blocca i modelli deprecati (`gpt-6-sol` / `gpt-6.1-sol`), limita il fan-out a **max 6 `spawn_agent`/turno e 12/15min**, e ferma i loop `exec` dopo **40 chiamate nello stesso turno**.
    * **`UserPromptSubmit` (`router_v5_prompt_guard.py`)**: rileva chat gonfie (`>= 50M` token cumulativi in `state_5.sqlite` o `>= 12 MB` di transcript) e inietta un avviso in `additionalContext` (con cooldown 1 ogni 5 prompt) suggerendo `/compact` o una nuova chat.
@@ -69,8 +69,8 @@ bash ./install.sh
 3. Inserisce o aggiorna il blocco `<!-- CODEX-TOKEN-MINIMAL START --> ... <!-- CODEX-TOKEN-MINIMAL END -->` dentro `~/.codex/AGENTS.md` **senza cancellare** altre tue istruzioni personali.
 4. Crea un backup `config.toml.bak` e imposta in `~/.codex/config.toml`:
    * `model_provider = "openai"`, `model = "gpt-6.1-terra"`, `model_reasoning_effort = "medium"`
-   * `[features] multi_agent = true`, `codex_hooks = true`
-   * `[agents] max_concurrent_threads_per_session = 3`, `max_depth = 1`, `job_max_runtime_seconds = 900`, `default_subagent_model = "gpt-6-luna"`, `default_subagent_reasoning_effort = "medium"`
+   * `[features] codex_hooks = true`
+   * `[agents] max_concurrent_threads_per_session = 3`, `max_depth = 1`, `job_max_runtime_seconds = 900`, `default_subagent_model = "gpt-6-luna"`, `default_subagent_reasoning_effort = "medium"` (`explorer`/`researcher` pinnati a `gpt-6-luna / medium`)
    *(preservando tutte le altre sezioni esistenti come `mcp_servers`, `projects`, `plugins`, ecc.)*.
 
 ---

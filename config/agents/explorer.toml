@@ -1,5 +1,7 @@
 name = "explorer"
 description = "Esploratore read-only rapido per mappare repository, cartelle, flussi dati, entry-point e dipendenze senza modificare alcun file."
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
 model_reasoning_summary = "concise"
 
 developer_instructions = """
