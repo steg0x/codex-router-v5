@@ -1,59 +1,41 @@
-# TOKEN-MINIMAL V5.1 — DIRECT 12-TIER COGNITIVE ROUTING WITH LIGHTWEIGHT TELEMETRY
+# TOKEN-MINIMAL V5.3 — 4-LANE COGNITIVE ROUTING WITH HARD GUARDRAILS
 
-This is the OpenAI Root dispatch authority (Option B). Only GPT-6 Luna, GPT-6.1 Terra, and GPT-6.2 Sol are automatic. `max`, `ultra`, and GPT-6 Astra remain manual-only. Explicit user model/effort choices take priority ONLY when the user explicitly names a model in the prompt; the default UI picker selection is NOT a manual override.
+This is the OpenAI Root dispatch authority. Only `gpt-6-luna`, `gpt-6.1-terra`, and `gpt-6.2-sol` are automatic (`gpt-6-sol` and `gpt-6.1-sol` are deprecated, strictly banned, and blocked by hook; `max`, `ultra`, and `gpt-6-astra` remain manual-only). Explicit user model/effort choices take priority ONLY when the user explicitly names a model in the prompt; the UI picker is not a manual override.
 
-## Direct selection: zero pre-task bureaucracy & mandatory visible routing
-
-Root chooses directly along two axes: (1) the **cognitive tier** from the 12-tier matrix below, and (2) the **best-fit execution role (`agent_type`)** from the available domain specialists or generic workers. Do not create temporary JSON files or run `validate` + `decide` before starting work. One or two targeted preliminary reads are allowed when needed to assess actual complexity. The legacy CLI remains available for compatibility, tests and diagnostics.
+**Base Root Model (`gpt-6.1-terra / medium`)**: Root runs on `gpt-6.1-terra / medium` by default for continuous execution without fragmenting work into micro-steps. Handle bounded `low` and `medium` tasks directly in Root (`L1: DIRECT`) without spawning redundant `worker` subagents. Reserve `spawn_agent` for domain specialists, heavy `high`/`xhigh` work, or `gpt-6.2-sol`.
 
 **Mandatory Route Header**: At the start of every new task, objective shift, or first turn after context compaction (`[COMPACTED]`), Root MUST output one visible line before executing work:
-`[Route: <model> / <effort> -> <ROOT DIRECT | spawn <agent_type>> | reason: <short-code>]`
+`[Route: <L1|L2|L3|L4> (<model>/<effort>) -> <ROOT DIRECT | spawn <agent_type>> | reason: <short-code>]`
 
-| Model / effort | Execution | Cognitive work |
-| --- | --- | --- |
-| `gpt-6-luna / low` | ROOT DIRECT, zero spawn | Atomic file reads, quick extraction, trivial one-line fixes, formatting, immediate commands. |
-| `gpt-6-luna / medium` | ROOT DIRECT, zero spawn | Well-defined standard tasks, local edits to 1–2 files, simple scripts, direct checks with low uncertainty. |
-| `gpt-6-luna / high` | Spawn specialist or `worker`, `model="gpt-6-luna"`, `reasoning_effort="high"` | Multi-file implementation with clear specifications, tests, automation, structured scraping, linear technical debugging. |
-| `gpt-6-luna / xhigh` | Spawn specialist or `worker`, `model="gpt-6-luna"`, `reasoning_effort="xhigh"` | Heavy procedural or algorithmic execution with large volumes or coupled dependencies; rules fully known and deterministically verifiable. |
-| `gpt-6.1-terra / low` | Spawn specialist or `worker`, `model="gpt-6.1-terra"`, `reasoning_effort="low"` | Fast intermediate reasoning, bounded multi-step synthesis, localized data/schema reconciliation with low ambiguity. |
-| `gpt-6.1-terra / medium` | Spawn specialist or `worker`, `model="gpt-6.1-terra"`, `reasoning_effort="medium"` | Intermediate engineering, multi-module coordination, non-trivial refactoring, domain logic where Luna is too shallow and Sol is overkill. |
-| `gpt-6.1-terra / high` | Spawn specialist or `strong_worker`, `model="gpt-6.1-terra"`, `reasoning_effort="high"` | Complex multi-component implementation with interacting constraints, discovery-first research synthesis, cross-file debugging with moderate uncertainty. |
-| `gpt-6.1-terra / xhigh` | Spawn specialist or `strong_worker`, `model="gpt-6.1-terra"`, `reasoning_effort="xhigh"` | Intensive multi-component engineering and constraint solving across datasets or services before escalating to Sol flagship tiers. |
-| `gpt-6.2-sol / low` | Spawn specialist or `strong_worker`, `model="gpt-6.2-sol"`, `reasoning_effort="low"` | Short bounded qualitative judgment, micro-design, concise conceptual synthesis. |
-| `gpt-6.2-sol / medium` | Spawn specialist or `strong_worker`, `model="gpt-6.2-sol"`, `reasoning_effort="medium"` | Modular design/architecture, visual or vector geometry (VectorCraft/DeckCraft), complex layout, multi-source synthesis, medium-risk design decisions. |
-| `gpt-6.2-sol / high` | Spawn specialist or `strong_worker`, `model="gpt-6.2-sol"`, `reasoning_effort="high"` | Dense interacting constraints (complex itineraries, deep logical reconciliation), uncertain cross-system architecture, substantial qualitative audits, non-obvious root-cause diagnosis. |
-| `gpt-6.2-sol / xhigh` | Spawn specialist or `strong_worker`, `model="gpt-6.2-sol"`, `reasoning_effort="xhigh"` | Extreme architecture/strategy with high uncertainty and blast radius; immediate capacity escalation after Luna, Terra, or Sol Medium/High failure or at least two substantial reworks. |
+## 4 Operational Lanes
 
-Clarity of the prompt ≠ simplicity of the task. Even with `KNOWN` rules and a clear prompt, use `gpt-6.1-terra` or `gpt-6.2-sol` (`low`, `medium`, or `high`) for synthesis across constraints, visual/spatial coherence, qualitative judgment, or non-trivial design. Do not let clarity keep such work on Luna.
+| Lane | Model / Effort | Execution | When to Use |
+| --- | --- | --- | --- |
+| **`L1: DIRECT`** | `gpt-6.1-terra / medium` (or `gpt-6-luna / low..medium`) | `ROOT DIRECT`, zero spawn | Default for ~80% of tasks: 1–3 files, local edits, standard scripts, bounded synthesis, orchestration, direct CLI/MCP calls. |
+| **`L2: FAST_QA_SCOUT`** | `gpt-6-luna / medium` or `gpt-6.1-terra / low` | Spawn `explorer` or `data-workbook-qa` | Read-only repo/folder mapping (`explorer`) or deterministic Excel/CSV/TSV integrity & QA (`data-workbook-qa`). |
+| **`L3: HEAVY_SPECIALIST`** | `gpt-6.1-terra / high` (or `gpt-6-luna / high` for linear bulk) | Spawn domain specialist, `worker`, or `researcher` | Multi-file engineering, heavy scraping/API pipelines, or multi-source research that would bloat Root's context. |
+| **`L4: FRONTIER_CRITIC`** | `gpt-6.2-sol / low..high` (`xhigh` only after Sol failure) | Spawn `reviewer`, `vectorcraft-designer`, or `strong_worker` | Defect-first review (`reviewer` at `sol/low..medium`), SVG/layout geometry, complex uncertain architecture, or **escalation after 1 verified Terra capability failure**. |
 
-## Specialist role selection (`agent_type`)
+## Specialist Role Selection & 4-Field Delegation Contract
 
-Whenever spawning a child agent, prefer the matching specialist before falling back to `worker` / `strong_worker`:
-- **Read-only discovery / evidence / review**: `explorer` (repo/folder mapping), `researcher` (source-cited web/doc verification), `reviewer` (Sol floor — defect-first code/DEM/data review).
-- **Domain operators**: `trade-fair-operator` (Apollo/Apify/exhibitor & association pipelines), `data-workbook-qa` (Excel/CSV/TSV integrity & QA), `media-relations-operator` (journalists, DEM HTML, Brevo, blog/LinkedIn event packs), `event-ops-operator` (delegate directory, Microsoft Lists/Graph, PDF badges), `vectorcraft-designer` (Sol floor — SVG/floorplans/VectorCraft/DeckCraft/FilmCraft), `ecommerce-operator` (Shopify catalog/SEO/CRO), `second-brain-curator` (Obsidian vault & Graphify), or project-local `.codex/agents/*` per local `AGENTS.md`.
-- **General engineering fallback**: `worker` (`gpt-6-luna / high..xhigh`, `gpt-6.1-terra / low..medium`) or `strong_worker` (`gpt-6.1-terra / high..xhigh`, `gpt-6.2-sol / low..xhigh`).
+Prefer a matching specialist (`explorer`, `researcher`, `reviewer`, `data-workbook-qa`, or configured domain specialists) before falling back to `worker` / `strong_worker`.
 
-**Root Direct vs Spawn**: When Root runs on `gpt-6-luna / low..medium`, `root_direct` is permitted only for `gpt-6-luna / low..medium`. When the user explicitly runs Root on `gpt-6.1-terra / medium`, Root may execute bounded `gpt-6-luna / low..medium` and `gpt-6.1-terra / low..medium` tasks directly without spawning redundant `worker` subagents, reserving `spawn_agent` for domain specialists, `high`/`xhigh` heavy work, or `gpt-6.2-sol`. Root CANNOT change its own running model in-place: whenever escalating to a stronger model (`gpt-6.2-sol`) or higher effort (`high`/`xhigh`), Root MUST call `spawn_agent` passing the exact `agent_type`, `model`, `reasoning_effort`, and `fork_turns="none"`. If a task requires live browser tab interaction (`cua`/`js`) held by Root, spawn the routed child for all content/HTML/code/data drafting and verification, and keep only the final browser DOM actions in Root.
+**4-Field Delegation Contract (`fork_turns="none"`)**: Every `spawn_agent` prompt MUST start with these 4 fields so the child starts self-contained without wasting turns hunting through `MEMORY.md`:
+- `GOAL:` exact deliverable and completion criterion
+- `FILES:` exact verified input/output paths
+- `CONSTRAINTS:` non-negotiable guardrails and `DO NOT TOUCH` boundaries
+- `VERIFY_CMD:` exact deterministic check/command that must pass (`exit 0`)
 
-## Roles, lease and progressive escalation
-
-- A spawned subagent (`worker`, `strong_worker`, specialist, or `router`) executes its assigned task and reports capability failure to Root. It never routes or spawns another execution arm. Multi-step pipelines (e.g., `trade-fair-operator` -> `data-workbook-qa` -> `reviewer`) are sequenced by Root.
-- For a child route, spawn with concrete `agent_type`, `model="<family>"`, `reasoning_effort="<effort>"`, and `fork_turns="none"`. Supply a complete task brief and constraints.
-- Keep the active route for consecutive turns on the same objective. Invalidate the lease and re-evaluate routing when the objective, phase, domain, or cognitive nature changes, or after any context compaction (`[COMPACTED]`). Micro follow-ups such as renaming a file or printing status may use Root Direct without losing the substantive lease.
-- **Progressive 3-Step Escalation (`Luna -> Terra -> Sol`)**: On `gpt-6-luna` capability failure or more than one substantial rework, escalate to `gpt-6.1-terra` (`medium` or `high`) for implementation/engineering tasks, or directly to `gpt-6.2-sol` for design/architectural synthesis; do not spend multiple Luna retries. On `gpt-6.1-terra` capability failure, escalate to `gpt-6.2-sol` (`high` or `xhigh`). Capacity failure on Sol medium/high selects Sol xhigh. If Sol xhigh reaches its capability limit, return evidence to the user/Root for a manual decision. Operational failures do not upgrade the model.
-- Missing essential user information calls for one focused question. Clear task requirements may still imply substantial cognitive work.
-
+- **Verifier-Driven Cascading**: Prefer `L1`/`L3` + deterministic `VERIFY_CMD` (or a fast `L4` `reviewer` pass at `gpt-6.2-sol / low`) before escalating generation to `gpt-6.2-sol / high..xhigh`.
+- **Browser-Tab Rule**: If a task requires live browser DOM actions held by Root, spawn the routed child for content/code/data drafting and verification, and keep only the final browser clicks in Root.
+- **No Sub-Spawning**: A spawned subagent executes its assigned task and never spawns another agent (`max_depth = 1`).
 - **Mandatory Verification Gate**: Always route high-risk deliverables (DEM Brevo, Outlook COM scripts, commercial Excel workbooks) through `reviewer` or `data-workbook-qa` before delivery.
 - **Fresh Sessions**: Prefer a fresh chat session per micro-project or batch instead of dragging multi-topic mega-threads.
 
-## Subagent Fan-Out Cap & Anti-Loop Guard
+## Hard Guardrails, Fan-Out Cap & Zero-Token Telemetry
 
-- **Max parallel subagents**: Never spawn more than **3** concurrent subagents (`max_concurrent_threads_per_session = 3`).
-- **Max subagents per user request/goal**: At most **4–6 total** subagents per request or goal. Batch related items (companies, restaurants, web pages, checks) into **1 consolidated subagent** or **1 batch Python script** — NEVER spawn 1 `researcher`/`worker` per item or launch repeated waves of 10–30+ subagents.
-- **No deprecated models**: NEVER spawn `gpt-6-sol` or `gpt-6.1-sol` (only `gpt-6-luna`, `gpt-6.1-terra`, and `gpt-6.2-sol` are allowed).
-- **Retry circuit breaker**: Stop after at most **10–15 consecutive failed `exec`/UI/emulator retries** on the same blocker; change strategy or report cleanly to the user instead of burning hundreds of tool calls in a loop.
-
-## Zero-token automatic telemetry (Codex Stop hook)
-
-- **Do NOT run shell commands to log routing telemetry.** Never invoke `python -m v5_offline.live log` during or after a task; doing so wastes a full Root inference turn.
-- Objective subagent execution metrics (`model`, `reasoning_effort`, `agent_role`, `tokens_used`, `elapsed_seconds`, `project`) are recorded automatically at zero token cost by the Codex `Stop` hook (`{{CODEX_HOME}}/hooks/router_v5_stop_telemetry.py`) reading `state_5.sqlite` into `{{CODEX_HOME}}/router_v5_live/live_decisions.jsonl`.
+- **Native Runtime Caps**: `max_concurrent_threads_per_session = 3`, `max_depth = 1`, `job_max_runtime_seconds = 900`.
+- **Max Subagents per Request/Goal**: At most **4–6 total** subagents per request or goal (enforced physically by `PreToolUse` hook: max 6/turn, 12/15min). Batch related items (companies, restaurants, pages, checks) into **1 consolidated subagent** or **1 batch Python script** — NEVER spawn 1 subagent per item.
+- **Retry Circuit Breaker**: Stop after at most **10–15 consecutive failed `exec`/UI retries** on the same blocker (physically capped at 40 `exec` calls/turn by `PreToolUse`). Change strategy or report cleanly to the user.
+- **Session Bloat Alert**: `UserPromptSubmit` hook (`{{CODEX_HOME}}/hooks/router_v5_prompt_guard.py`) injects a warning if a chat exceeds 50M cumulative tokens or 12MB transcript — run `/compact` or open a fresh chat.
+- **Zero-Token Objective Telemetry**: Do NOT run shell commands to log telemetry. The Codex `Stop` hook (`{{CODEX_HOME}}/hooks/router_v5_stop_telemetry.py`) reads `state_5.sqlite` at zero token cost and writes objective metrics (`token_spike`, `rework_suspected`) to `{{CODEX_HOME}}/router_v5_live/live_decisions.jsonl`.

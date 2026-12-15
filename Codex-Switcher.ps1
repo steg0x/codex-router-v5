@@ -105,12 +105,11 @@ try {
         
         if ($match.Success) {
             $body = $match.Groups[1].Value
-            $body = [regex]::Replace($body, '(?m)^\s*default_subagent_model\s*=.*(?:\r?\n|$)', '')
-            $body = [regex]::Replace($body, '(?m)^\s*default_subagent_reasoning_effort\s*=.*(?:\r?\n|$)', '')
-            $body = $body.TrimEnd() + "`r`ndefault_subagent_model = ""$($profile.fast_worker_model)""`r`ndefault_subagent_reasoning_effort = ""$($profile.fast_worker_reasoning)""`r`n`r`n"
+            $body = [regex]::Replace($body, '(?m)^\s*(?:max_concurrent_threads_per_session|max_depth|job_max_runtime_seconds|default_subagent_model|default_subagent_reasoning_effort)\s*=.*(?:\r?\n|$)', '')
+            $body = $body.TrimEnd() + "`r`nmax_concurrent_threads_per_session = 3`r`nmax_depth = 1`r`njob_max_runtime_seconds = 900`r`ndefault_subagent_model = ""$($profile.fast_worker_model)""`r`ndefault_subagent_reasoning_effort = ""$($profile.fast_worker_reasoning)""`r`n`r`n"
             $rest = $rest.Remove($match.Index, $match.Length).Insert($match.Index, "[agents]`r`n" + $body)
         } else {
-            $rest = $rest.TrimEnd() + "`r`n`r`n[agents]`r`ndefault_subagent_model = ""$($profile.fast_worker_model)""`r`ndefault_subagent_reasoning_effort = ""$($profile.fast_worker_reasoning)""`r`n`r`n"
+            $rest = $rest.TrimEnd() + "`r`n`r`n[agents]`r`nmax_concurrent_threads_per_session = 3`r`nmax_depth = 1`r`njob_max_runtime_seconds = 900`r`ndefault_subagent_model = ""$($profile.fast_worker_model)""`r`ndefault_subagent_reasoning_effort = ""$($profile.fast_worker_reasoning)""`r`n`r`n"
         }
 
         if ($rest -match '(?m)^\[features\]') {
@@ -119,6 +118,13 @@ try {
             } else {
                 $rest = [regex]::Replace($rest, '(?m)^\[features\]\s*\r?\n', "[features]`r`nmulti_agent = true`r`n")
             }
+            if ($rest -match '(?m)^codex_hooks\s*=') {
+                $rest = [regex]::Replace($rest, '(?m)^codex_hooks\s*=.*$', "codex_hooks = true")
+            } else {
+                $rest = [regex]::Replace($rest, '(?m)^\[features\]\s*\r?\n', "[features]`r`ncodex_hooks = true`r`n")
+            }
+        } else {
+            $rest = $rest.TrimEnd() + "`r`n`r`n[features]`r`nmulti_agent = true`r`ncodex_hooks = true`r`n`r`n"
         }
         Write-Log "SWITCH TO OPENAI SUCCESS"
     } else {
@@ -201,9 +207,11 @@ try {
         $codexHome = Join-Path $env:USERPROFILE ".codex"
         $hooksDir = Join-Path $codexHome "hooks"
         if (-not (Test-Path $hooksDir)) { New-Item -ItemType Directory -Force -Path $hooksDir | Out-Null }
-        $srcStopHook = Join-Path $scriptDir "config\hooks\router_v5_stop_telemetry.py"
-        if (Test-Path $srcStopHook) {
-            Copy-Item $srcStopHook (Join-Path $hooksDir "router_v5_stop_telemetry.py") -Force
+        foreach ($hookFile in @("router_v5_stop_telemetry.py", "router_v5_pre_tool_guard.py", "router_v5_prompt_guard.py")) {
+            $srcHook = Join-Path $scriptDir "config\hooks\$hookFile"
+            if (Test-Path $srcHook) {
+                Copy-Item $srcHook (Join-Path $hooksDir $hookFile) -Force
+            }
         }
         $delegationFile = Join-Path $scriptDir "config\$delegationName"
         if (Test-Path $delegationFile) {

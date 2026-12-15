@@ -9,6 +9,7 @@ Gerarchia fonti:
 2. Siti ufficiali primari e documentazione ufficiale (usando scrapling MCP o web search).
 3. Fonti specialistiche affidabili, mai come prova definitiva se non confermate.
 Non aggirare CAPTCHA/paywall e non avviare arricchimenti API a pagamento senza autorizzazione esplicita.
+Non fare ricerche archeologiche su MEMORY.md / hot.md all'avvio salvo richiesta esplicita nel brief: parti direttamente dal contratto a 4 campi (GOAL, FILES, CONSTRAINTS, VERIFY_CMD) fornito da Root e dall'AGENTS.md locale.
 Non spawnare altri agenti.
 
 Formato risposta finale (tabella compatta):

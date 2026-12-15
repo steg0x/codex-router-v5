@@ -100,7 +100,7 @@ class StopHookTelemetryTests(unittest.TestCase):
     def setUp(self):
         self.hook = _load_hook_module()
 
-    def test_records_only_closed_subagents_with_objective_schema_and_no_fabricated_outcomes(self):
+    def test_records_v53_objective_telemetry_with_spike_and_rework_detection(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
             db = home / "state_5.sqlite"
@@ -110,8 +110,8 @@ class StopHookTelemetryTests(unittest.TestCase):
                 db,
                 tid="root-0001",
                 created_at=1795600000,
-                updated_at=1795600120,
-                model="gpt-6-luna",
+                updated_at=1795600200,
+                model="gpt-6.1-terra",
                 effort="medium",
                 role=None,
                 tokens=5000,
@@ -130,6 +130,7 @@ class StopHookTelemetryTests(unittest.TestCase):
                 parent_id="root-0001",
                 agent_path="/root/refactor_pipeline",
             )
+            # Second strong_worker on same project/parent within 600s + >=10M tokens -> rework_suspected & token_spike
             _insert_thread(
                 db,
                 tid="child-sol62-0002",
@@ -138,7 +139,7 @@ class StopHookTelemetryTests(unittest.TestCase):
                 model="gpt-6.2-sol",
                 effort="medium",
                 role="strong_worker",
-                tokens=780000,
+                tokens=12500000,
                 cwd=r"\\?\C:\work\my_project",
                 parent_id="root-0001",
                 agent_path="/root/design_svg",
@@ -176,8 +177,8 @@ class StopHookTelemetryTests(unittest.TestCase):
             payload = {
                 "session_id": "root-0001",
                 "hook_event_name": "Stop",
-                "model": "gpt-6-luna",
-                "last_assistant_message": "[Route: gpt-6.2-sol / medium -> spawn strong_worker | reason: svg_layout]\nDone.",
+                "model": "gpt-6.1-terra",
+                "last_assistant_message": "[Route: L4 (gpt-6.2-sol/medium) -> spawn strong_worker | reason: svg_layout]\nDone.",
             }
             first = self.hook.process_stop_event(payload, codex_home=home)
             self.assertEqual(first["recorded"], 2)
@@ -199,15 +200,18 @@ class StopHookTelemetryTests(unittest.TestCase):
                 if line.strip()
             ]
             self.assertEqual(len(decisions), 2)
-            self.assertEqual(decisions[0]["schema_version"], "live_v52_objective_telemetry")
-            self.assertEqual(decisions[0]["tokens_used"], 420000)
-            self.assertEqual(decisions[0]["elapsed_seconds"], 45.0)
-            self.assertEqual(decisions[0]["outcome_status"], "unverified_stop_capture")
+            self.assertEqual(decisions[0]["schema_version"], "live_v53_objective_telemetry")
+            self.assertEqual(decisions[0]["parent_session_id"], "root-0001")
+            self.assertFalse(decisions[0]["token_spike"])
+            self.assertFalse(decisions[0]["rework_suspected"])
+
             self.assertEqual(decisions[1]["model"], "gpt-6.2-sol")
             self.assertEqual(decisions[1]["reasoning_effort"], "medium")
             self.assertEqual(decisions[1]["agent_role"], "strong_worker")
             self.assertEqual(decisions[1]["reason_code"], "svg_layout")
             self.assertEqual(decisions[1]["project"], "my_project")
+            self.assertTrue(decisions[1]["token_spike"])
+            self.assertTrue(decisions[1]["rework_suspected"])
 
             # Must NOT pollute outcome_registry.jsonl with fabricated verified_success outcomes
             self.assertFalse((state_dir / "outcome_registry.jsonl").exists())
@@ -234,7 +238,6 @@ class StopHookTelemetryTests(unittest.TestCase):
             self.assertEqual(init_res["initialized_watermark"], 1795500000)
             self.assertFalse((home / "router_v5_live" / "live_decisions.jsonl").exists())
 
-            # A newer subagent after watermark is captured
             _insert_thread(
                 db,
                 tid="new-child-0002",

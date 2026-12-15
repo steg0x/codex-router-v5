@@ -1,7 +1,8 @@
 param(
     [string]$CodexHome = (Join-Path $env:USERPROFILE ".codex"),
     [switch]$PolicyOnly,
-    [switch]$NoTelemetry
+    [switch]$NoTelemetry,
+    [switch]$NoGuards
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,22 +53,31 @@ function Set-TomlSectionKeys {
 function Update-CodexHooksJson {
     param(
         [string]$HooksJsonPath,
-        [string]$HookCommand,
-        [bool]$InstallHook
+        [string]$StopCommand,
+        [bool]$InstallTelemetry,
+        [string]$PreToolCommand,
+        [string]$PromptCommand,
+        [bool]$InstallGuards
     )
     $pyCmd = (Get-Command python -ErrorAction SilentlyContinue).Source
     if (-not $pyCmd) { $pyCmd = (Get-Command python3 -ErrorAction SilentlyContinue).Source }
     if ($pyCmd) {
         $env:ROUTER_HOOKS_JSON = $HooksJsonPath
-        $env:ROUTER_HOOK_CMD = $HookCommand
-        $env:ROUTER_HOOK_INSTALL = if ($InstallHook) { "1" } else { "0" }
+        $env:ROUTER_STOP_CMD = $StopCommand
+        $env:ROUTER_PRE_CMD = $PreToolCommand
+        $env:ROUTER_PROMPT_CMD = $PromptCommand
+        $env:ROUTER_INSTALL_TELEMETRY = if ($InstallTelemetry) { "1" } else { "0" }
+        $env:ROUTER_INSTALL_GUARDS = if ($InstallGuards) { "1" } else { "0" }
         $pyScript = @'
 import json, os
 from pathlib import Path
 
 path = Path(os.environ["ROUTER_HOOKS_JSON"])
-cmd = os.environ.get("ROUTER_HOOK_CMD", "")
-install = os.environ["ROUTER_HOOK_INSTALL"] == "1"
+stop_cmd = os.environ.get("ROUTER_STOP_CMD", "")
+pre_cmd = os.environ.get("ROUTER_PRE_CMD", "")
+prompt_cmd = os.environ.get("ROUTER_PROMPT_CMD", "")
+install_tel = os.environ["ROUTER_INSTALL_TELEMETRY"] == "1"
+install_guards = os.environ["ROUTER_INSTALL_GUARDS"] == "1"
 
 if path.is_file():
     raw = path.read_text(encoding="utf-8").strip()
@@ -82,40 +92,48 @@ if not isinstance(hooks, dict):
     hooks = {}
     data["hooks"] = hooks
 
-stop_entries = hooks.get("Stop")
-if not isinstance(stop_entries, list):
-    stop_entries = []
+def clean_event_entries(event_name: str, marker_substr: str) -> list:
+    entries = hooks.get(event_name)
+    if not isinstance(entries, list):
+        return []
+    cleaned = []
+    for group in entries:
+        if not isinstance(group, dict):
+            continue
+        inner = group.get("hooks")
+        if isinstance(inner, list):
+            filtered = [h for h in inner if not (isinstance(h, dict) and marker_substr in str(h.get("command", "")))]
+            if filtered:
+                new_group = dict(group)
+                new_group["hooks"] = filtered
+                cleaned.append(new_group)
+        else:
+            cleaned.append(group)
+    return cleaned
 
-# Remove any existing router_v5_stop_telemetry.py entries while keeping other Stop hooks
-cleaned_stop = []
-for group in stop_entries:
-    if not isinstance(group, dict):
-        continue
-    inner = group.get("hooks")
-    if isinstance(inner, list):
-        filtered = [h for h in inner if not (isinstance(h, dict) and "router_v5_stop_telemetry.py" in str(h.get("command", "")))]
-        if filtered:
-            new_group = dict(group)
-            new_group["hooks"] = filtered
-            cleaned_stop.append(new_group)
-    else:
-        cleaned_stop.append(group)
-
-if install:
-    cleaned_stop.append({
-        "hooks": [
-            {
-                "type": "command",
-                "command": cmd,
-                "timeout": 10
-            }
-        ]
-    })
-
+cleaned_stop = clean_event_entries("Stop", "router_v5_stop_telemetry.py")
+if install_tel and stop_cmd:
+    cleaned_stop.append({"hooks": [{"type": "command", "command": stop_cmd, "timeout": 10}]})
 if cleaned_stop:
     hooks["Stop"] = cleaned_stop
 elif "Stop" in hooks:
     del hooks["Stop"]
+
+cleaned_pre = clean_event_entries("PreToolUse", "router_v5_pre_tool_guard.py")
+if install_guards and pre_cmd:
+    cleaned_pre.append({"hooks": [{"type": "command", "command": pre_cmd, "timeout": 10}], "matcher": "*"})
+if cleaned_pre:
+    hooks["PreToolUse"] = cleaned_pre
+elif "PreToolUse" in hooks:
+    del hooks["PreToolUse"]
+
+cleaned_prompt = clean_event_entries("UserPromptSubmit", "router_v5_prompt_guard.py")
+if install_guards and prompt_cmd:
+    cleaned_prompt.append({"hooks": [{"type": "command", "command": prompt_cmd, "timeout": 10}]})
+if cleaned_prompt:
+    hooks["UserPromptSubmit"] = cleaned_prompt
+elif "UserPromptSubmit" in hooks:
+    del hooks["UserPromptSubmit"]
 
 if hooks or path.is_file():
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -125,8 +143,8 @@ if hooks or path.is_file():
         if ($LASTEXITCODE -ne 0) { throw "Failed to update hooks.json via Python" }
         return
     }
-    if (-not $InstallHook) { return }
-    throw "Python is required to register the zero-token Stop hook (or re-run with -NoTelemetry)."
+    if (-not $InstallTelemetry -and -not $InstallGuards) { return }
+    throw "Python is required to register Router V5.3 hooks (or re-run with -NoTelemetry -NoGuards)."
 }
 
 # 1. Ensure Codex directories exist
@@ -153,25 +171,52 @@ if (Test-Path $legacyRouterToml) {
     Remove-Item $legacyRouterToml -Force
 }
 
-# 3. Install or remove zero-token Stop hook telemetry
+# 3. Install or remove Router V5.3 hooks (PreToolUse, UserPromptSubmit, Stop)
 $hooksJsonPath = Join-Path $CodexHome "hooks.json"
-$hookTarget = Join-Path $hooksDir "router_v5_stop_telemetry.py"
+$pythonExe = (Get-Command python -ErrorAction SilentlyContinue).Source
+if (-not $pythonExe) { $pythonExe = "python" }
+
+$stopTarget = Join-Path $hooksDir "router_v5_stop_telemetry.py"
+$preTarget = Join-Path $hooksDir "router_v5_pre_tool_guard.py"
+$promptTarget = Join-Path $hooksDir "router_v5_prompt_guard.py"
+
+$stopCmd = ""
 $hookStatus = "disabilitato (-NoTelemetry)"
 if (-not $NoTelemetry) {
-    $hookSrc = Join-Path $repoDir "config\hooks\router_v5_stop_telemetry.py"
-    if (-not (Test-Path $hookSrc)) {
-        throw "Stop hook script not found: $hookSrc"
-    }
-    Copy-Item $hookSrc $hookTarget -Force
-    $pythonExe = (Get-Command python -ErrorAction SilentlyContinue).Source
-    if (-not $pythonExe) { $pythonExe = "python" }
-    $hookCmd = "$pythonExe `"$hookTarget`""
-    Update-CodexHooksJson -HooksJsonPath $hooksJsonPath -HookCommand $hookCmd -InstallHook $true
+    $stopSrc = Join-Path $repoDir "config\hooks\router_v5_stop_telemetry.py"
+    if (-not (Test-Path $stopSrc)) { throw "Stop hook script not found: $stopSrc" }
+    Copy-Item $stopSrc $stopTarget -Force
+    $stopCmd = "$pythonExe `"$stopTarget`""
     $hookStatus = "attivo (Stop hook a 0 token -> state_5.sqlite)"
 } else {
-    Update-CodexHooksJson -HooksJsonPath $hooksJsonPath -HookCommand "" -InstallHook $false
-    if (Test-Path $hookTarget) { Remove-Item $hookTarget -Force }
+    if (Test-Path $stopTarget) { Remove-Item $stopTarget -Force }
 }
+
+$preCmd = ""
+$promptCmd = ""
+$guardsStatus = "disabilitati (-NoGuards)"
+if (-not $NoGuards) {
+    $preSrc = Join-Path $repoDir "config\hooks\router_v5_pre_tool_guard.py"
+    $promptSrc = Join-Path $repoDir "config\hooks\router_v5_prompt_guard.py"
+    if (-not (Test-Path $preSrc)) { throw "PreToolUse guard script not found: $preSrc" }
+    if (-not (Test-Path $promptSrc)) { throw "UserPromptSubmit guard script not found: $promptSrc" }
+    Copy-Item $preSrc $preTarget -Force
+    Copy-Item $promptSrc $promptTarget -Force
+    $preCmd = "$pythonExe `"$preTarget`""
+    $promptCmd = "$pythonExe `"$promptTarget`""
+    $guardsStatus = "attivi (PreToolUse circuit breaker + UserPromptSubmit bloat alert)"
+} else {
+    if (Test-Path $preTarget) { Remove-Item $preTarget -Force }
+    if (Test-Path $promptTarget) { Remove-Item $promptTarget -Force }
+}
+
+Update-CodexHooksJson `
+    -HooksJsonPath $hooksJsonPath `
+    -StopCommand $stopCmd `
+    -InstallTelemetry (-not $NoTelemetry) `
+    -PreToolCommand $preCmd `
+    -PromptCommand $promptCmd `
+    -InstallGuards (-not $NoGuards)
 
 # 4. Render and install AGENTS.md routing policy block
 $policySrc = Join-Path $repoDir "config\openai-delegation-v5.md"
@@ -184,11 +229,11 @@ $hooksDirWin = $hooksDir + "\"
 $policyText = $policyText.Replace("{{ROUTER_DIR}}", $repoDir).Replace("{{CODEX_HOME}}/router_v5_live/", $liveStateDir).Replace("{{CODEX_HOME}}/hooks/", $hooksDirWin).Replace("{{CODEX_HOME}}", $CodexHome)
 
 if ($NoTelemetry) {
-    $telemetryIdx = $policyText.IndexOf("## Zero-token automatic telemetry")
-    if ($telemetryIdx -ge 0) {
-        $policyText = $policyText.Substring(0, $telemetryIdx).TrimEnd("`r", "`n", " ", "`t")
-    }
-    $policyText += "`r`n`r`n- **Do NOT run shell commands to log routing telemetry.**"
+    $policyText = [regex]::Replace($policyText, '(?m)^- \*\*Zero-Token Objective Telemetry\*\*:.*(?:\r?\n)?', '')
+    $policyText = $policyText.TrimEnd("`r", "`n") + "`r`n- **Do NOT run shell commands to log routing telemetry.**"
+}
+if ($NoGuards) {
+    $policyText = [regex]::Replace($policyText, '(?m)^- \*\*Session Bloat Alert\*\*:.*(?:\r?\n)?', '')
 }
 
 $policyText = $policyText.TrimEnd("`r", "`n")
@@ -241,9 +286,12 @@ if (-not $PolicyOnly) {
 
     $combined = Set-TomlSectionKeys -TomlText $combined -SectionName "features" -KeyLines @{
         "multi_agent" = "multi_agent = true"
+        "codex_hooks" = "codex_hooks = true"
     }
     $combined = Set-TomlSectionKeys -TomlText $combined -SectionName "agents" -KeyLines @{
         "max_concurrent_threads_per_session" = "max_concurrent_threads_per_session = 3"
+        "max_depth" = "max_depth = 1"
+        "job_max_runtime_seconds" = "job_max_runtime_seconds = 900"
         "default_subagent_model" = 'default_subagent_model = "gpt-6-luna"'
         "default_subagent_reasoning_effort" = 'default_subagent_reasoning_effort = "medium"'
     }
@@ -253,10 +301,11 @@ if (-not $PolicyOnly) {
 }
 
 Write-Host ""
-Write-Host "Codex Router V5.1 installato con successo!" -ForegroundColor Green
+Write-Host "Codex Router V5.3 installato con successo!" -ForegroundColor Green
 Write-Host "  Codex Home   : $CodexHome" -ForegroundColor Cyan
 Write-Host "  Sub-agenti   : $($copiedAgents -join ', ')" -ForegroundColor Cyan
 Write-Host "  Telemetria   : $hookStatus" -ForegroundColor Cyan
+Write-Host "  Guardrail    : $guardsStatus" -ForegroundColor Cyan
 Write-Host "  AGENTS.md    : aggiornato" -ForegroundColor Cyan
 Write-Host "  config.toml  : $(if ($configPatched) { 'aggiornato (backup .bak salvato se preesistente)' } else { 'saltato (-PolicyOnly)' })" -ForegroundColor Cyan
 Write-Host ""

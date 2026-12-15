@@ -6,6 +6,7 @@ developer_instructions = """
 Esegui task complessi di ingegneria, refactoring multi-modulo, riconciliazione di vincoli incrociati e debugging non banale assegnati da Root.
 Regole operative:
 - Prima di modificare file, mappa assunzioni, dipendenze e superfici impattate; leggi l'AGENTS.md locale applicabile e onora rigorosamente eventuali confini `READ-ONLY`.
+- Non fare ricerche archeologiche su MEMORY.md / hot.md all'avvio salvo richiesta esplicita nel brief: parti direttamente dal contratto a 4 campi (GOAL, FILES, CONSTRAINTS, VERIFY_CMD) fornito da Root e dall'AGENTS.md locale.
 - Standard cartelle unico e No-`%TEMP%`: usa `inputs/`, `scripts/`/`src/`, `working/`, `outputs/` e `.qa_cache/`; copia sempre eventuali sorgenti da `%TEMP%`, `Downloads` o `.gemini/.../.user_uploaded/` dentro `inputs/` prima di leggerli.
 - Zero invenzioni e continuita': non inventare mai dati mancanti (`DA VERIFICARE`) e riprendi sempre dai checkpoint esistenti preservando il lavoro non correlato.
 - Mantieni esecuzione token-safe e zero file spazzatura in root.
@@ -18,3 +19,6 @@ Formato risposta finale:
 - Prove di verifica (test e controlli edge-case)
 - Rischi residui o escalation richieste
 """
+
+[features]
+memories = false

@@ -1,8 +1,9 @@
-"""Zero-token Codex Stop hook objective telemetry for Router V5.1.
+"""Zero-token Codex Stop hook objective telemetry for Router V5.3.
 
 Reads completed subagent executions directly from <CODEX_HOME>/state_5.sqlite
-after each turn, appends objective metrics to live_decisions.jsonl without
-fabricating unverified success/failure outcomes, and exits 0 with empty stdout.
+after each turn, appends objective metrics (including token_spike and
+rework_suspected flags) to live_decisions.jsonl without fabricating unverified
+success/failure outcomes, and exits 0 with empty stdout.
 """
 
 from __future__ import annotations
@@ -16,10 +17,12 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROUTER_VERSION = "v5_objective_stop_telemetry"
+ROUTER_VERSION = "v5_3_four_lane_hard_guards"
 AUTO_FAMILIES = ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol")
 AUTO_EFFORTS = ("low", "medium", "high", "xhigh")
 MAX_WATERMARK_IDS = 1000
+TOKEN_SPIKE_THRESHOLD = 10_000_000
+REWORK_WINDOW_SECONDS = 600
 ROUTE_REASON_RE = re.compile(
     r"\[Route:[^\]]*\|\s*reason:\s*([A-Za-z0-9_.\-/]+)\s*\]",
     re.IGNORECASE,
@@ -107,6 +110,46 @@ def _extract_agent_slug(source_raw: str | None) -> str:
     except Exception:
         pass
     return "subagent"
+
+
+def _extract_parent_session_id(source_raw: str | None) -> str | None:
+    if not source_raw:
+        return None
+    try:
+        parsed = json.loads(source_raw)
+        pid = parsed.get("subagent", {}).get("thread_spawn", {}).get("parent_thread_id")
+        if isinstance(pid, str) and pid.strip():
+            return pid.strip()
+    except Exception:
+        pass
+    return None
+
+
+def _load_recent_decisions(path: Path, limit: int = 50) -> list[dict]:
+    if not path.is_file():
+        return []
+    try:
+        lines = [ln for ln in path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+        out: list[dict] = []
+        for ln in lines[-limit:]:
+            try:
+                rec = json.loads(ln)
+                if isinstance(rec, dict):
+                    out.append(rec)
+            except json.JSONDecodeError:
+                continue
+        return out
+    except Exception:
+        return []
+
+
+def _parse_iso_epoch(iso_str: object) -> float | None:
+    if not isinstance(iso_str, str) or not iso_str.strip():
+        return None
+    try:
+        return datetime.fromisoformat(iso_str.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
 
 
 def _extract_route_reason(last_message: str | None) -> str | None:
@@ -233,6 +276,8 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
             unique_rows.append(row)
 
     header_reason = _extract_route_reason(payload.get("last_assistant_message"))
+    decisions_path = state_dir / "live_decisions.jsonl"
+    recent_records = _load_recent_decisions(decisions_path, limit=50)
     recorded_count = 0
     skipped_non_auto = 0
     max_ts = last_ts
@@ -249,6 +294,7 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
             continue
 
         slug = _extract_agent_slug(source)
+        parent_session_id = _extract_parent_session_id(source)
         task_id = f"hook-{tid[:12]}-{slug}"
         reason_code = header_reason or slug or "stop_hook_auto"
         project_label = _extract_project_label(cwd)
@@ -259,25 +305,47 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
             else None
         )
         tokens_val = int(tokens_used) if isinstance(tokens_used, int) and tokens_used >= 0 else None
-        route = {"family": model, "effort": effort}
+        token_spike = bool(tokens_val is not None and tokens_val >= TOKEN_SPIKE_THRESHOLD)
+
+        created_epoch = float(created_at) if isinstance(created_at, (int, float)) and created_at > 0 else _parse_iso_epoch(started_iso)
+        rework_suspected = False
+        if created_epoch is not None:
+            for prev in recent_records:
+                prev_role = prev.get("agent_role") or prev.get("execution_mode")
+                if prev_role != role:
+                    continue
+                same_parent = bool(parent_session_id and prev.get("parent_session_id") == parent_session_id)
+                same_project = prev.get("project") == project_label
+                if not (same_parent or same_project):
+                    continue
+                prev_epoch = _parse_iso_epoch(prev.get("decision_at"))
+                if prev_epoch is not None and 0 <= (created_epoch - prev_epoch) <= REWORK_WINDOW_SECONDS:
+                    rework_suspected = True
+                    break
 
         decision_entry = {
-            "schema_version": "live_v52_objective_telemetry",
-            "policy_version": "5.1",
+            "schema_version": "live_v53_objective_telemetry",
+            "policy_version": "5.3",
             "router_version": ROUTER_VERSION,
             "task_id": task_id,
             "decision_at": started_iso,
             "model": model,
             "reasoning_effort": effort,
             "agent_role": role,
+            "parent_session_id": parent_session_id,
             "reason_code": reason_code,
             "outcome_status": "unverified_stop_capture",
             "tokens_used": tokens_val,
             "elapsed_seconds": elapsed_sec,
             "project": project_label,
+            "token_spike": token_spike,
+            "rework_suspected": rework_suspected,
         }
 
-        _append_jsonl(state_dir / "live_decisions.jsonl", decision_entry)
+        _append_jsonl(decisions_path, decision_entry)
+        recent_records.append(decision_entry)
+        if len(recent_records) > 50:
+            recent_records = recent_records[-50:]
         recorded_count += 1
 
     if unique_rows or (max_ts != last_ts):
