@@ -8,9 +8,6 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from v5_offline.live import audit
-from v5_offline.registry import OutcomeRegistry
-
 HOOK_PATH = Path(__file__).parents[1] / "config" / "hooks" / "router_v5_stop_telemetry.py"
 
 
@@ -66,6 +63,7 @@ def _insert_thread(
     cwd: str,
     parent_id: str | None = None,
     agent_path: str | None = None,
+    edge_status: str = "closed",
 ) -> None:
     conn = sqlite3.connect(db_path)
     cur = conn.cursor()
@@ -92,7 +90,7 @@ def _insert_thread(
     if parent_id:
         cur.execute(
             "INSERT INTO thread_spawn_edges VALUES (?, ?, ?)",
-            (parent_id, tid, "closed"),
+            (parent_id, tid, edge_status),
         )
     conn.commit()
     conn.close()
@@ -102,7 +100,7 @@ class StopHookTelemetryTests(unittest.TestCase):
     def setUp(self):
         self.hook = _load_hook_module()
 
-    def test_records_spawned_subagents_once_with_real_tokens_and_passes_audit(self):
+    def test_records_only_closed_subagents_with_objective_schema_and_no_fabricated_outcomes(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
             db = home / "state_5.sqlite"
@@ -145,7 +143,22 @@ class StopHookTelemetryTests(unittest.TestCase):
                 parent_id="root-0001",
                 agent_path="/root/design_svg",
             )
-            # Manual Astra and legacy gpt-6-sol must be skipped without breaking audit
+            # Still-running open child thread must NOT be captured prematurely
+            _insert_thread(
+                db,
+                tid="child-open-0004",
+                created_at=1795600112,
+                updated_at=1795600112,
+                model="gpt-6.1-terra",
+                effort="medium",
+                role="worker",
+                tokens=0,
+                cwd=r"C:\work\my_project",
+                parent_id="root-0001",
+                agent_path="/root/still_running",
+                edge_status="open",
+            )
+            # Manual Astra must be skipped without breaking watermark
             _insert_thread(
                 db,
                 tid="child-astra-0003",
@@ -186,21 +199,18 @@ class StopHookTelemetryTests(unittest.TestCase):
                 if line.strip()
             ]
             self.assertEqual(len(decisions), 2)
+            self.assertEqual(decisions[0]["schema_version"], "live_v52_objective_telemetry")
             self.assertEqual(decisions[0]["tokens_used"], 420000)
             self.assertEqual(decisions[0]["elapsed_seconds"], 45.0)
-            self.assertEqual(decisions[1]["v5_live_decision"]["route"], {"family": "gpt-6.2-sol", "effort": "medium"})
-            self.assertEqual(decisions[1]["v5_live_decision"]["reason_codes"], ["svg_layout"])
+            self.assertEqual(decisions[0]["outcome_status"], "unverified_stop_capture")
+            self.assertEqual(decisions[1]["model"], "gpt-6.2-sol")
+            self.assertEqual(decisions[1]["reasoning_effort"], "medium")
+            self.assertEqual(decisions[1]["agent_role"], "strong_worker")
+            self.assertEqual(decisions[1]["reason_code"], "svg_layout")
+            self.assertEqual(decisions[1]["project"], "my_project")
 
-            records = OutcomeRegistry(state_dir / "outcome_registry.jsonl").read()
-            self.assertEqual(len(records), 2)
-            self.assertEqual(records[0].tokens_if_observable, 420000)
-            self.assertEqual(records[1].elapsed_time_if_observable, 50.0)
-            self.assertFalse(records[0].structural_profile_complete)
-
-            report = audit(state_dir, checkpoint=5)
-            self.assertEqual(report["counts"]["decision_count"], 2)
-            self.assertNotIn("INVALID_AUTOMATIC_ROUTE_RECOMMEND_ROLLBACK", report["flags"])
-            self.assertNotIn("AUTOMATIC_ASTRA_RECOMMEND_ROLLBACK", report["flags"])
+            # Must NOT pollute outcome_registry.jsonl with fabricated verified_success outcomes
+            self.assertFalse((state_dir / "outcome_registry.jsonl").exists())
 
     def test_cold_start_without_session_id_initializes_watermark_without_backfill(self):
         with tempfile.TemporaryDirectory() as d:

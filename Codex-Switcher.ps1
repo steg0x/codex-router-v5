@@ -216,11 +216,8 @@ try {
         }
         $agentsDir = Join-Path $codexHome "agents"
         if (-not (Test-Path $agentsDir)) { New-Item -ItemType Directory -Force -Path $agentsDir | Out-Null }
-        foreach ($agentFile in @("worker.toml", "strong-worker.toml", "reviewer.toml")) {
-            $srcAgent = Join-Path $scriptDir "config\agents\$agentFile"
-            if (Test-Path $srcAgent) {
-                Copy-Item $srcAgent (Join-Path $agentsDir $agentFile) -Force
-            }
+        foreach ($agentFile in (Get-ChildItem (Join-Path $scriptDir "config\agents") -Filter "*.toml")) {
+            Copy-Item $agentFile.FullName (Join-Path $agentsDir $agentFile.Name) -Force
         }
         # Sincronizza router.toml solo per V4.1; in V5.1 il routing e' diretto
         if ($activeRoutingPolicy -eq "v4_1" -and (Test-Path $sourceRouterToml)) {

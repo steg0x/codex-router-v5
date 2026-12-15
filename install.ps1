@@ -142,14 +142,11 @@ if (-not (Test-Path $hooksDir)) {
     New-Item -ItemType Directory -Force -Path $hooksDir | Out-Null
 }
 
-# 2. Install subagent definitions (keep worker and strong-worker dynamic)
+# 2. Install subagent definitions (all .toml agents in config\agents)
 $copiedAgents = @()
-foreach ($agentFile in @("worker.toml", "strong-worker.toml", "reviewer.toml")) {
-    $src = Join-Path $repoDir "config\agents\$agentFile"
-    if (Test-Path $src) {
-        Copy-Item $src (Join-Path $agentsDir $agentFile) -Force
-        $copiedAgents += $agentFile
-    }
+foreach ($agentFile in (Get-ChildItem (Join-Path $repoDir "config\agents") -Filter "*.toml")) {
+    Copy-Item $agentFile.FullName (Join-Path $agentsDir $agentFile.Name) -Force
+    $copiedAgents += $agentFile.Name
 }
 $legacyRouterToml = Join-Path $agentsDir "router.toml"
 if (Test-Path $legacyRouterToml) {
@@ -234,7 +231,7 @@ if (-not $PolicyOnly) {
     }
 
     $preamble = Set-TomlKeyInBlock -BlockText $preamble -Key "model_provider" -Line 'model_provider = "openai"'
-    $preamble = Set-TomlKeyInBlock -BlockText $preamble -Key "model" -Line 'model = "gpt-6-luna"'
+    $preamble = Set-TomlKeyInBlock -BlockText $preamble -Key "model" -Line 'model = "gpt-6.1-terra"'
     $preamble = Set-TomlKeyInBlock -BlockText $preamble -Key "model_reasoning_effort" -Line 'model_reasoning_effort = "medium"'
 
     $combined = $preamble.TrimEnd("`r", "`n") + "`r`n`r`n" + $rest.TrimStart("`r", "`n")
@@ -246,6 +243,7 @@ if (-not $PolicyOnly) {
         "multi_agent" = "multi_agent = true"
     }
     $combined = Set-TomlSectionKeys -TomlText $combined -SectionName "agents" -KeyLines @{
+        "max_concurrent_threads_per_session" = "max_concurrent_threads_per_session = 3"
         "default_subagent_model" = 'default_subagent_model = "gpt-6-luna"'
         "default_subagent_reasoning_effort" = 'default_subagent_reasoning_effort = "medium"'
     }

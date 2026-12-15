@@ -1,9 +1,8 @@
-"""Zero-token Codex Stop hook telemetry for Router V5.1.
+"""Zero-token Codex Stop hook objective telemetry for Router V5.1.
 
-Reads actual subagent executions directly from <CODEX_HOME>/state_5.sqlite
-after each turn, appends schema-compatible records to live_decisions.jsonl
-and outcome_registry.jsonl, and exits 0 with empty stdout so it never blocks
-or consumes model tokens.
+Reads completed subagent executions directly from <CODEX_HOME>/state_5.sqlite
+after each turn, appends objective metrics to live_decisions.jsonl without
+fabricating unverified success/failure outcomes, and exits 0 with empty stdout.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROUTER_VERSION = "v5_prequential_history_sol61_live"
+ROUTER_VERSION = "v5_objective_stop_telemetry"
 AUTO_FAMILIES = ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol")
 AUTO_EFFORTS = ("low", "medium", "high", "xhigh")
 MAX_WATERMARK_IDS = 1000
@@ -167,7 +166,14 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
         # Cold start without session_id: initialize watermark to avoid backfilling history.
         if session_id is None and last_ts is None:
             cur.execute(
-                "SELECT MAX(created_at) FROM threads WHERE agent_role IS NOT NULL AND agent_role != ''"
+                """
+                SELECT MAX(created_at) FROM threads
+                WHERE agent_role IS NOT NULL AND agent_role != ''
+                  AND (
+                      id IN (SELECT child_thread_id FROM thread_spawn_edges WHERE status = 'closed')
+                      OR (id NOT IN (SELECT child_thread_id FROM thread_spawn_edges) AND COALESCE(tokens_used, 0) > 0)
+                  )
+                """
             )
             row = cur.fetchone()
             max_ts = int(row[0]) if row and row[0] is not None else 0
@@ -183,8 +189,12 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
                 FROM threads
                 WHERE agent_role IS NOT NULL AND agent_role != ''
                   AND (
-                      id = ?
-                      OR id IN (SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id = ?)
+                      (id = ? AND COALESCE(tokens_used, 0) > 0)
+                      OR id IN (
+                          SELECT child_thread_id
+                          FROM thread_spawn_edges
+                          WHERE parent_thread_id = ? AND status = 'closed'
+                      )
                   )
                 ORDER BY created_at ASC
                 """,
@@ -200,6 +210,10 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
                 FROM threads
                 WHERE agent_role IS NOT NULL AND agent_role != ''
                   AND created_at > ?
+                  AND (
+                      id IN (SELECT child_thread_id FROM thread_spawn_edges WHERE status = 'closed')
+                      OR (id NOT IN (SELECT child_thread_id FROM thread_spawn_edges) AND COALESCE(tokens_used, 0) > 0)
+                  )
                 ORDER BY created_at ASC
                 """,
                 (last_ts,),
@@ -248,79 +262,22 @@ def process_stop_event(payload: dict | None, *, codex_home: Path | None = None) 
         route = {"family": model, "effort": effort}
 
         decision_entry = {
-            "schema_version": "live_v51_stop_hook_v1",
+            "schema_version": "live_v52_objective_telemetry",
             "policy_version": "5.1",
             "router_version": ROUTER_VERSION,
             "task_id": task_id,
             "decision_at": started_iso,
-            "capsule": None,
-            "phase": "implementation",
-            "execution_mode": role,
-            "v5_live_decision": {
-                "kind": "ROUTE",
-                "route": route,
-                "reason_codes": [reason_code],
-                "base_capability": model,
-                "base_effort": effort,
-                "floors": [],
-                "credits": [],
-                "adjustments": [],
-                "history_adjustment": "none",
-                "economic_adjustment": "none",
-                "manual_override": False,
-            },
-            "v4_1_shadow_decision": None,
-            "difference": None,
-            "history_records_used": [],
-            "fallback_used": False,
-            "fallback_reason": None,
-            "error_code": None,
+            "model": model,
+            "reasoning_effort": effort,
+            "agent_role": role,
+            "reason_code": reason_code,
+            "outcome_status": "unverified_stop_capture",
             "tokens_used": tokens_val,
             "elapsed_seconds": elapsed_sec,
             "project": project_label,
         }
 
-        outcome_entry = {
-            "task_id": task_id,
-            "task_family": f"{project_label}:{slug}",
-            "phase": "implementation",
-            "specification_completeness": "medium",
-            "scope": "local",
-            "uncertainty": "medium",
-            "failcost": "medium",
-            "verification_strength": "partial",
-            "mutation": "read-only",
-            "volume": "bounded",
-            "dependencies": "shallow",
-            "repository_familiarity": "medium",
-            "history_support": "none",
-            "initial_route": route,
-            "actual_model": model,
-            "actual_effort": effort,
-            "manual_override": False,
-            "escalation": False,
-            "retry_count": 0,
-            "rework_count": 0,
-            "deterministic_verification_result": "captured via Codex Stop hook from state_5.sqlite",
-            "final_outcome": "verified_success",
-            "final_successful_route": route,
-            "hindsight_cheapest_verified_success": None,
-            "router_version": ROUTER_VERSION,
-            "model_generation": "gpt-6",
-            "model_version": model,
-            "timestamp": started_iso,
-            "verification_available_at": None,
-            "evidence_kind": "REPORTED_OUTCOME",
-            "verification_evidence_ref": None,
-            "tokens_if_observable": tokens_val,
-            "elapsed_time_if_observable": elapsed_sec,
-            "failure_type": "none",
-            "structural_profile_complete": False,
-            "notes": f"Zero-token Stop hook capture; role={role}; project={project_label}.",
-        }
-
         _append_jsonl(state_dir / "live_decisions.jsonl", decision_entry)
-        _append_jsonl(state_dir / "outcome_registry.jsonl", outcome_entry)
         recorded_count += 1
 
     if unique_rows or (max_ts != last_ts):

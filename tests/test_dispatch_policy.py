@@ -1,12 +1,9 @@
-import re
 import unittest
 from pathlib import Path
 
-from v5_offline.core import Phase
-
 
 class DispatchPolicyTests(unittest.TestCase):
-    def test_v51_matrix_allows_direct_work_and_all_eight_tiers(self):
+    def test_v51_matrix_allows_direct_work_and_all_twelve_tiers(self):
         policy = (Path(__file__).parents[1] / "config" / "openai-delegation-v5.md").read_text(encoding="utf-8")
         self.assertIn("zero pre-task bureaucracy", policy)
         self.assertIn("Do not create temporary JSON files", policy)
@@ -17,16 +14,17 @@ class DispatchPolicyTests(unittest.TestCase):
         self.assertIn("ROOT DIRECT, zero spawn", policy)
         self.assertIn("max`, `ultra`, and GPT-6 Astra remain manual-only", policy)
 
-    def test_phase_instruction_lists_only_taskcapsule_phase_enum_values(self):
+    def test_policy_includes_verification_gate_and_objective_telemetry(self):
         policy = (Path(__file__).parents[1] / "config" / "openai-delegation-v5.md").read_text(
             encoding="utf-8"
         )
-        match = re.search(r"For `phase`, choose only ([^;]+);", policy)
-
-        self.assertIsNotNone(match)
-        listed_values = re.findall(r"`([^`]+)`", match.group(1))
-        self.assertEqual(listed_values, [phase.value for phase in Phase])
-        self.assertIn("execution work belongs to `implementation`", policy)
+        self.assertIn("Mandatory Verification Gate", policy)
+        self.assertIn("Fresh Sessions", policy)
+        self.assertIn("Subagent Fan-Out Cap & Anti-Loop Guard", policy)
+        self.assertIn("max_concurrent_threads_per_session = 3", policy)
+        self.assertIn("NEVER spawn `gpt-6-sol` or `gpt-6.1-sol`", policy)
+        self.assertIn("router_v5_stop_telemetry.py", policy)
+        self.assertNotIn("For `phase`, choose only", policy)
 
 
 if __name__ == "__main__":

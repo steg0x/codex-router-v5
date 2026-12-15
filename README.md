@@ -47,13 +47,13 @@ bash ./install.sh
 
 ## Cosa fa l'installer (in modo idempotente)
 
-1. Copia `worker.toml`, `strong-worker.toml` e `reviewer.toml` in `~/.codex/agents/` (rimuovendo eventuale `router.toml` legacy).
-2. Installa `~/.codex/hooks/router_v5_stop_telemetry.py` e registra l'hook `Stop` dentro `~/.codex/hooks.json` **preservando intatti eventuali altri hook esistenti** (es. `PreToolUse`).
-3. Inserisce o aggiorna il blocco `<!-- CODEX-TOKEN-MINIMAL START --> ... <!-- CODEX-TOKEN-MINIMAL END -->` dentro `~/.codex/AGENTS.md` **senza cancellare** altre tue istruzioni personali presenti nel file.
+1. Copia gli agenti generici (`worker.toml`, `strong-worker.toml`, `reviewer.toml`, `explorer.toml`, `researcher.toml`), più eventuali altri agenti `*.toml` locali presenti in `config/agents/`, in `~/.codex/agents/` (rimuovendo eventuale `router.toml` legacy).
+2. Installa `~/.codex/hooks/router_v5_stop_telemetry.py` e registra l'hook `Stop` dentro `~/.codex/hooks.json` **preservando intatti eventuali altri hook esistenti** (es. `PreToolUse`). La telemetria è solo oggettiva (`live_decisions.jsonl`), senza fabbricare esiti non verificati.
+3. Inserisce o aggiorna il blocco `<!-- CODEX-TOKEN-MINIMAL START --> ... <!-- CODEX-TOKEN-MINIMAL END -->` dentro `~/.codex/AGENTS.md` **senza cancellare** altre tue istruzioni personali presenti nel file, includendo **Subagent Fan-Out Cap & Anti-Loop Guard** (massimo **3** subagenti concorrenti, **4–6** totali per richiesta/obiettivo, divieto di modelli deprecati `gpt-6-sol`/`gpt-6.1-sol` e circuit breaker dopo 10–15 tentativi falliti consecutivi).
 4. Crea un backup `config.toml.bak` e imposta in `~/.codex/config.toml`:
-   * `model_provider = "openai"`, `model = "gpt-6-luna"`, `model_reasoning_effort = "medium"`
+   * `model_provider = "openai"`, `model = "gpt-6.1-terra"`, `model_reasoning_effort = "medium"`
    * `[features] multi_agent = true`
-   * `[agents] default_subagent_model = "gpt-6-luna"` e `default_subagent_reasoning_effort = "medium"`
+   * `[agents] max_concurrent_threads_per_session = 3`, `default_subagent_model = "gpt-6-luna"` e `default_subagent_reasoning_effort = "medium"`
    *(preservando tutte le altre sezioni esistenti come `mcp_servers`, `projects`, `plugins`, ecc.)*.
 
 ---

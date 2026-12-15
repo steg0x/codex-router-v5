@@ -8,3 +8,16 @@ switcher.log
 .env
 .DS_Store
 Thumbs.db
+
+# Local personal workspace instructions, domain-specific agents, and archived legacy code
+/AGENTS.md
+/config/agents/data-workbook-qa.toml
+/config/agents/ecommerce-operator.toml
+/config/agents/event-ops-operator.toml
+/config/agents/media-relations-operator.toml
+/config/agents/second-brain-curator.toml
+/config/agents/trade-fair-operator.toml
+/config/agents/vectorcraft-designer.toml
+/config/agents_archive/
+/legacy_v5_offline/
+/tests_legacy/
