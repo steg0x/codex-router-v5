@@ -1,6 +1,12 @@
-# Codex Router V5.1 (12-Tier Luna / Terra / Sol 6.2)
+# Codex Router V5.2 (Terra Medium Base + 12-Tier Luna / Terra / Sol 6.2)
 
-Sistema di routing cognitivo automatico a 12 tier per **Codex** (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`), con sub-agenti dinamici, escalation progressiva e telemetria locale leggera.
+Sistema di routing cognitivo a 12 tier per **Codex** (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`), con sub-agenti dinamici, limite anti-raffica (`max_concurrent_threads_per_session = 3`), escalation progressiva e telemetria oggettiva a 0 token.
+
+> [!IMPORTANT]
+> **Modello di base (Root): `gpt-6.1-terra / medium`**
+> - Il Root lavora di default su **`gpt-6.1-terra` con reasoning effort `medium`**, garantendo maggiore continuità rispetto a `gpt-6-luna` senza spezzettare il lavoro in micro-passaggi.
+> - Con Root su Terra Medium, i task `low` e `medium` (sia Luna sia Terra) possono essere eseguiti **direttamente dal Root (`ROOT DIRECT`)** senza spawnare `worker` ridondanti.
+> - `spawn_agent` resta riservato agli **specialisti di dominio** (`explorer`, `researcher`, `reviewer` o specialisti locali), ai task pesanti **`high` / `xhigh`** e all'escalation verso **`gpt-6.2-sol`**, con un tetto massimo di **3 subagenti paralleli** e **4–6 totali** per richiesta/obiettivo.
 
 ## Matrice di routing a 12 tier
 
@@ -8,7 +14,7 @@ Sistema di routing cognitivo automatico a 12 tier per **Codex** (`gpt-6-luna`, `
 | --- | --- | --- | --- |
 | **`gpt-6-luna`** | `low`, `medium` | `ROOT DIRECT` | Letture rapide, comandi immediati, fix locali su 1–2 file |
 | **`gpt-6-luna`** | `high`, `xhigh` | `spawn worker` | Implementazioni multi-file, test, automazioni e debug lineare |
-| **`gpt-6.1-terra`** | `low`, `medium` | `spawn worker` | Sintesi multi-step, coordinamento multi-modulo, refactoring |
+| **`gpt-6.1-terra`** | `low`, `medium` | `ROOT DIRECT` (con Root su Terra Medium) o `spawn specialist/worker` | Sintesi multi-step, coordinamento multi-modulo, refactoring |
 | **`gpt-6.1-terra`** | `high`, `xhigh` | `spawn strong_worker` | Ingegneria multi-componente complessa e vincoli incrociati |
 | **`gpt-6.2-sol`** | `low`, `medium`, `high`, `xhigh` | `spawn strong_worker` | Design/architettura, grafica vettoriale, audit critici e task ad alta incertezza |
 
